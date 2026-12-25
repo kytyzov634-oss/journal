@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Журналы мест Vintage Story</title>
+<title>Журнал путешественника</title>
 <style>
   :root { --bg: #233029; --text: #e8e2cf; --accent: #c98a3d; }
   body { background: var(--bg); color: var(--text); font: 18px/1.5 Georgia, serif; max-width: 560px; margin: 0 auto; padding: 24px; }
@@ -22,15 +22,34 @@
   .searchbar input { border: 0; margin: 0; outline: none; }
   .searchbar:focus-within { box-shadow: 0 0 0 2px var(--text); }
 </style>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Ruslan+Display&display=swap');
+  details { text-align: right; }
+  summary { cursor: pointer; }
+  .rainbow { background: linear-gradient(90deg, #ff5f5f, #ffb13d, #ffe94d, #5fe07a, #4dc3ff, #b57bff); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 5px rgba(255,255,255,.6)); font-weight: bold; }
+  #logo { display: block; width: 70%; max-width: 320px; margin: 10px auto 0; }
+  .title { text-align: center; border: 0; font: 2.2rem/1.2 'Ruslan Display', Georgia, serif; color: #7d9337; -webkit-text-stroke: 7px #3d170d; paint-order: stroke fill; text-shadow: 0 -2px 0 #e2d63a; }
+  #createBtn { display: block; width: auto; margin: 10px auto; padding: 10px 24px; }
+  #bookList li { display: flex; justify-content: center; gap: 8px; }
+  #bookList button { width: auto; padding: 10px 20px; }
+  #bookList { text-align: center; }
+</style>
 </head>
 <body>
 
 <!-- Экран 1: меню -->
 <section id="menu">
-  <h1>Журналы мест</h1>
+  <details>
+    <summary>🎨 <span class="rainbow">Оформление</span></summary>
+    <label>Фон <input type="color" id="bg"></label>
+    <label>Текст <input type="color" id="text"></label>
+    <label>Кнопки <input type="color" id="accent"></label>
+    <button id="resetColors">Вернуть как было</button>
+  </details>
+  <img id="logo" src="logo.png" alt="Логотип игры" onerror="this.remove()">
+  <h1 class="title">Журнал путешественника</h1>
   <button id="createBtn">Создать новый журнал</button>
-  <button id="openBtn">Открыть список</button>
-  <div id="books" class="hidden">
+  <div id="books">
     <!-- Строка поиска: label передаёт нажатие по лупе в поле -->
     <label class="searchbar">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15.5 15.5 21 21"/></svg>
@@ -38,13 +57,6 @@
     </label>
     <ul id="bookList"></ul>
   </div>
-  <details>
-    <summary>Оформление</summary>
-    <label>Фон <input type="color" id="bg"></label>
-    <label>Текст <input type="color" id="text"></label>
-    <label>Кнопки <input type="color" id="accent"></label>
-    <button id="resetColors">Вернуть как было</button>
-  </details>
 </section>
 
 <!-- Экран 2: один журнал -->
@@ -108,7 +120,20 @@
     const query = $('bookSearch').value.toLowerCase();
     $('bookList').textContent = '';
     const found = books.filter(b => b.name.toLowerCase().includes(query));
-    found.forEach(b => row($('bookList'), b.name, () => openBook(b)));
+    found.forEach(b => {
+      row($('bookList'), b.name, () => openBook(b));
+      // кнопка удаления: первое нажатие спрашивает, второе удаляет
+      const del = document.createElement('button');
+      del.textContent = '🗑️';
+      del.title = 'Удалить журнал';
+      del.onclick = () => {
+        if (del.textContent === '🗑️') { del.textContent = 'Удалить со всеми местами?'; return; }
+        books.splice(books.indexOf(b), 1);
+        save();
+        showBooks();
+      };
+      $('bookList').lastChild.append(del);
+    });
     if (!found.length) $('bookList').textContent = 'Журналов не найдено.';
   }
 
@@ -156,6 +181,7 @@
     paint();
   };
   paint();
+  showBooks(); // список виден сразу
 
   $('createBtn').onclick = () => {
     // своё поле вместо всплывающего окна
@@ -176,7 +202,6 @@
     input.focus();
   };
 
-  $('openBtn').onclick = () => { $('books').classList.remove('hidden'); showBooks(); };
   $('backBtn').onclick = () => { screen('menu'); showBooks(); };
   $('bookSearch').oninput = showBooks;
   $('search').oninput = showPlaces;
