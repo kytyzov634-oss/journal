@@ -5,10 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Журналы мест Vintage Story</title>
 <style>
-  body { background: #233029; color: #e8e2cf; font: 18px/1.5 Georgia, serif; max-width: 560px; margin: 0 auto; padding: 24px; }
-  h1, h2 { border-bottom: 3px solid #c98a3d; }
-  input, select, button { font: inherit; padding: 10px; box-sizing: border-box; width: 100%; margin-top: 10px; }
-  button { background: #c98a3d; color: #1c241f; border: 0; cursor: pointer; }
+  :root { --bg: #233029; --text: #e8e2cf; --accent: #c98a3d; }
+  body { background: var(--bg); color: var(--text); font: 18px/1.5 Georgia, serif; max-width: 560px; margin: 0 auto; padding: 24px; }
+  h1, h2 { border-bottom: 3px solid var(--accent); }
+  input, select, button { font: inherit; padding: 10px; box-sizing: border-box; width: 100%; margin-top: 10px; border-radius: 12px; }
+  input, select { background: transparent; color: var(--text); border: 1px solid var(--accent); }
+  input::placeholder { color: var(--text); opacity: .6; }
+  option { background: var(--bg); color: var(--text); }
+  input[type=color] { height: 48px; padding: 4px; }
+  button { background: var(--accent); color: #1c241f; border: 0; cursor: pointer; }
   ul { list-style: none; padding: 0; }
   li { margin-top: 8px; overflow-wrap: anywhere; }
   .hidden { display: none; }
@@ -22,9 +27,17 @@
   <button id="createBtn">Создать новый журнал</button>
   <button id="openBtn">Открыть список</button>
   <div id="books" class="hidden">
-    <input id="bookSearch" type="search" placeholder="Поиск журнала">
+    <button id="lensBtn" aria-label="Поиск журнала">🔍</button>
+    <input id="bookSearch" class="hidden" type="search" placeholder="Поиск журнала">
     <ul id="bookList"></ul>
   </div>
+  <details>
+    <summary>Оформление</summary>
+    <label>Фон <input type="color" id="bg"></label>
+    <label>Текст <input type="color" id="text"></label>
+    <label>Кнопки <input type="color" id="accent"></label>
+    <button id="resetColors">Вернуть как было</button>
+  </details>
 </section>
 
 <!-- Экран 2: один журнал -->
@@ -35,6 +48,7 @@
     <input id="name" placeholder="Название" required>
     <select id="type"></select>
     <input id="x" type="number" placeholder="Координата X" required>
+    <input id="y" type="number" placeholder="Координата Y (высота)" required>
     <input id="z" type="number" placeholder="Координата Z" required>
     <input id="note" placeholder="Заметка">
     <button>Добавить место</button>
@@ -99,7 +113,7 @@
       .filter(p => (p.name + ' ' + p.note).toLowerCase().includes(query) && (!type || p.type === type))
       .forEach(p => {
         const li = document.createElement('li');
-        li.textContent = icons[p.type] + ' ' + p.name + ' (X ' + p.x + ', Z ' + p.z + ') ' + p.note;
+        li.textContent = icons[p.type] + ' ' + p.name + ' (X ' + p.x + (p.y ? ', Y ' + p.y : '') + ', Z ' + p.z + ') ' + p.note;
         const del = document.createElement('button');
         del.textContent = 'Удалить';
         del.onclick = () => {
@@ -112,6 +126,37 @@
         $('list').append(li);
       });
   }
+
+  // Лупа показывает или прячет поле поиска
+  $('lensBtn').onclick = () => {
+    $('bookSearch').classList.toggle('hidden');
+    $('bookSearch').value = '';
+    $('bookSearch').focus();
+    showBooks();
+  };
+
+  // Цвета: запоминаются в этом браузере
+  const defaults = { bg: '#233029', text: '#e8e2cf', accent: '#c98a3d' };
+  let colors = Object.assign({}, defaults, JSON.parse(localStorage.getItem('colors') || '{}'));
+  function paint() {
+    for (const key in colors) {
+      document.documentElement.style.setProperty('--' + key, colors[key]);
+      $(key).value = colors[key];
+    }
+  }
+  for (const key in defaults) {
+    $(key).oninput = () => {
+      colors[key] = $(key).value;
+      localStorage.setItem('colors', JSON.stringify(colors));
+      paint();
+    };
+  }
+  $('resetColors').onclick = () => {
+    colors = Object.assign({}, defaults);
+    localStorage.removeItem('colors');
+    paint();
+  };
+  paint();
 
   $('createBtn').onclick = () => {
     // своё поле вместо всплывающего окна
@@ -140,7 +185,7 @@
 
   $('form').onsubmit = event => {
     event.preventDefault();
-    current.places.push({ name: $('name').value, type: $('type').value, x: $('x').value, z: $('z').value, note: $('note').value });
+    current.places.push({ name: $('name').value, type: $('type').value, x: $('x').value, y: $('y').value, z: $('z').value, note: $('note').value });
     save();
     $('form').reset();
     showPlaces();
