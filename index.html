@@ -21,6 +21,7 @@
   .searchbar svg { flex: none; }
   .searchbar input { border: 0; margin: 0; outline: none; }
   .searchbar:focus-within { box-shadow: 0 0 0 2px var(--text); }
+  #shareBtn { width: auto; font-size: .85rem; padding: 6px 14px; }
 </style>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Ruslan+Display&display=swap');
@@ -63,6 +64,9 @@
 <section id="book" class="hidden">
   <button id="backBtn">Назад в меню</button>
   <h1 id="bookName"></h1>
+  <button id="shareBtn">🔗 Поделиться журналом</button>
+  <input id="shareLink" class="hidden" readonly>
+  <p id="status"></p>
   <form id="form">
     <input id="name" placeholder="Название" required>
     <select id="type"></select>
@@ -78,6 +82,7 @@
   <ul id="list"></ul>
 </section>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
   const icons = { 'Руда': '⛏️', 'Руины': '🏚️', 'Торговец': '💰', 'База': '🏠', 'Пещера': '🕳️', 'Другое': '📍' };
   const $ = id => document.getElementById(id);
@@ -97,13 +102,57 @@
     $('book').classList.toggle('hidden', id !== 'book');
   }
 
+  // ---------- Общая база ----------
+  const sb = window.supabase && window.supabase.createClient(
+    'https://xaemwsgtmwwedkdgyayv.supabase.co',
+    'sb_publishable_LXqGPfVG5e1BrmIp05GxEw_py7RcOpR'); // этот ключ можно показывать
+  let channel = null; // "рация": сообщает другим, что журнал изменился
+  const say = text => $('status').textContent = text;
+
+  // вызывает функцию в базе
+  async function call(name, args) {
+    if (!sb) throw new Error('нет связи');
+    const { data, error } = await sb.rpc(name, args);
+    if (error) throw error;
+    return data;
+  }
+
+  // скачивает свежую версию общего журнала
+  async function load(book) {
+    try {
+      const data = await call('get_journal', { p_id: book.remote });
+      if (!data) return say('Этот журнал удалён или ссылка неверна.');
+      book.name = data.name;
+      book.places = data.places;
+      save();
+      if (current === book) { $('bookName').textContent = book.name; say(''); showPlaces(); }
+    } catch (e) { say('Нет связи с базой. Показана сохранённая копия.'); }
+  }
+
+  function leave() {
+    if (channel) sb.removeChannel(channel);
+    channel = null;
+  }
+
+  function listen(book) {
+    leave();
+    if (!book.remote || !sb) return;
+    channel = sb.channel('journal-' + book.remote)
+      .on('broadcast', { event: 'changed' }, () => load(book))
+      .subscribe(status => { if (status === 'SUBSCRIBED') load(book); });
+  }
+  const notify = () => channel && channel.send({ type: 'broadcast', event: 'changed', payload: {} });
+
   function openBook(book) {
     current = book;
     $('bookName').textContent = book.name;
     $('search').value = '';
     $('filter').value = '';
     screen('book');
+    say('');
+    $('shareLink').classList.add('hidden');
     showPlaces();
+    listen(book);
   }
 
   // Создаёт строку списка с кнопкой
@@ -126,8 +175,12 @@
       const del = document.createElement('button');
       del.textContent = '🗑️';
       del.title = 'Удалить журнал';
-      del.onclick = () => {
+      del.onclick = async () => {
         if (del.textContent === '🗑️') { del.textContent = 'Удалить со всеми местами?'; return; }
+        if (b.remote && b.key) {
+          try { await call('delete_journal', { p_id: b.remote, p_key: b.key }); }
+          catch (e) { del.textContent = 'Нет связи, не удалено'; return; }
+        }
         books.splice(books.indexOf(b), 1);
         save();
         showBooks();
@@ -148,13 +201,21 @@
         li.textContent = icons[p.type] + ' ' + p.name + ' (X ' + p.x + (p.y ? ', Y ' + p.y : '') + ', Z ' + p.z + ') ' + p.note;
         const del = document.createElement('button');
         del.textContent = 'Удалить';
-        del.onclick = () => {
+        del.onclick = async () => {
           if (del.textContent === 'Удалить') { del.textContent = 'Точно удалить?'; return; }
+          if (current.remote) {
+            const book = current;
+            try {
+              await call('delete_place', { p_id: book.remote, p_key: book.key, p_pid: p.pid });
+              notify(); load(book);
+            } catch (e) { say('Не получилось удалить.'); }
+            return;
+          }
           current.places.splice(current.places.indexOf(p), 1);
           save();
           showPlaces();
         };
-        li.append(del);
+        if (!current.remote || current.key) li.append(del); // в чужом журнале не удаляем
         $('list').append(li);
       });
   }
@@ -202,18 +263,60 @@
     input.focus();
   };
 
-  $('backBtn').onclick = () => { screen('menu'); showBooks(); };
+  $('backBtn').onclick = () => { leave(); current = null; screen('menu'); showBooks(); };
   $('bookSearch').oninput = showBooks;
   $('search').oninput = showPlaces;
   $('filter').onchange = showPlaces;
 
-  $('form').onsubmit = event => {
+  $('form').onsubmit = async event => {
     event.preventDefault();
-    current.places.push({ name: $('name').value, type: $('type').value, x: $('x').value, y: $('y').value, z: $('z').value, note: $('note').value });
+    const book = current;
+    const place = { pid: crypto.randomUUID(), name: $('name').value, type: $('type').value, x: $('x').value, y: $('y').value, z: $('z').value, note: $('note').value.slice(0, 200) };
+    if (book.remote) {
+      try { await call('add_place', { p_id: book.remote, p_place: place }); }
+      catch (e) { return say('Не сохранилось: нет связи с базой.'); }
+      $('form').reset();
+      notify();
+      return load(book);
+    }
+    book.places.push(place);
     save();
     $('form').reset();
     showPlaces();
   };
+
+  // Первое нажатие переносит журнал в базу и даёт ссылку
+  $('shareBtn').onclick = async () => {
+    const book = current;
+    if (!book.remote) {
+      $('shareBtn').disabled = true;
+      const id = crypto.randomUUID(), key = crypto.randomUUID();
+      book.places.forEach(p => p.pid = p.pid || crypto.randomUUID());
+      try {
+        await call('create_journal', { p_id: id, p_name: book.name.slice(0, 100), p_key: key, p_places: book.places });
+        book.remote = id; book.key = key; save(); listen(book);
+      } catch (e) { return say('Не получилось поделиться: ' + e.message); }
+      finally { $('shareBtn').disabled = false; }
+    }
+    const link = location.origin + location.pathname + '?j=' + book.remote;
+    $('shareLink').value = link;
+    $('shareLink').classList.remove('hidden');
+    try { await navigator.clipboard.writeText(link); say('Ссылка скопирована.'); }
+    catch (e) { say('Скопируйте ссылку из поля.'); }
+  };
+
+  // Открыли по ссылке друга: добавляем журнал в свой список
+  const shared = new URLSearchParams(location.search).get('j');
+  if (shared) {
+    let book = books.find(b => b.remote === shared);
+    if (!book) { book = { name: 'Общий журнал', places: [], remote: shared }; books.push(book); save(); }
+    openBook(book);
+  }
+
+  // вернулись на вкладку: обновляем
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && current && current.remote) load(current);
+  });
 </script>
 </body>
 </html>
