@@ -22,6 +22,7 @@
   .searchbar input { border: 0; margin: 0; outline: none; }
   .searchbar:focus-within { box-shadow: 0 0 0 2px var(--text); }
   #shareBtn { width: auto; font-size: .85rem; padding: 6px 14px; }
+  .okBtn { display: block; width: auto; margin: 10px auto; padding: 10px 24px; }
 </style>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Ruslan+Display&display=swap');
@@ -247,20 +248,20 @@
   $('createBtn').onclick = () => {
     // своё поле вместо всплывающего окна
     if ($('newName')) return $('newName').focus();
-    const input = document.createElement('input');
-    input.id = 'newName';
-    input.placeholder = 'Название мира и Enter';
-    input.onkeydown = e => {
-      const name = input.value.trim();
-      if (e.key !== 'Enter' || !name) return;
+    const box = document.createElement('form'); // форма: работает и кнопка, и Enter
+    box.innerHTML = '<input id="newName" placeholder="Название мира" maxlength="100" enterkeyhint="done"><button class="okBtn">Создать</button>';
+    box.onsubmit = event => {
+      event.preventDefault();
+      const name = $('newName').value.trim();
+      if (!name) return $('newName').focus();
       const book = { name: name, places: [] };
       books.push(book);
       save();
-      input.remove();
+      box.remove();
       openBook(book);
     };
-    $('createBtn').after(input);
-    input.focus();
+    $('createBtn').after(box);
+    $('newName').focus();
   };
 
   $('backBtn').onclick = () => { leave(); current = null; screen('menu'); showBooks(); };
